@@ -1,0 +1,51 @@
+name: Verify downloaded Heart Explorer offline
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Publish Heart Explorer Local Edition']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download and extract published ZIP
+        run: |
+          mkdir "$RUNNER_TEMP/heart-local-test"
+          cd "$RUNNER_TEMP/heart-local-test"
+          gh release download local-edition-v89.1 --pattern 'Heart-Explorer-Local.zip*'
+          sha256sum -c Heart-Explorer-Local.zip.sha256
+          unzip -q Heart-Explorer-Local.zip
+      - name: Install Chromium test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/heart-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/heart-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Load local donor volumes with external connections blocked
+        run: |
+          python "$RUNNER_TEMP/heart-local-test/Heart-Explorer-Local/start.py" --port 18765 --no-open > local-server.log 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/ -o /dev/null
+          NODE_PATH="$RUNNER_TEMP/heart-browser/node_modules" node scripts/local-edition/verify-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-browser-diagnostics
+          path: |
+            local-browser-report.json
+            local-server.log
+          if-no-files-found: warn
