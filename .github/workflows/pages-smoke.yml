@@ -1,0 +1,48 @@
+name: Verify live Heart Explorer Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pages-smoke.yml'
+      - 'scripts/pages-smoke.cjs'
+  workflow_run:
+    workflows: ['Heart Explorer Pages mirror']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HEART_PAGES_URL: https://o-zhu.github.io/human-heart-scan-explorer/
+      HEART_SMOKE_OUTPUT: pages-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/heart-smoke" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/heart-smoke/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check live URL and deployed asset inventory
+        run: |
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 30 "${HEART_PAGES_URL}mirror-status.json" -o "$RUNNER_TEMP/mirror-status.json"
+          curl --fail --silent --show-error --location --max-time 30 "${HEART_PAGES_URL}app.js" -o "$RUNNER_TEMP/heart-app.js"
+          test -s "$RUNNER_TEMP/heart-app.js"
+      - name: Load three measured donor scans in Chromium
+        run: NODE_PATH="$RUNNER_TEMP/heart-smoke/node_modules" node scripts/pages-smoke.cjs
+      - name: Retain browser screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-smoke-report
+          path: pages-smoke/
+          if-no-files-found: warn
