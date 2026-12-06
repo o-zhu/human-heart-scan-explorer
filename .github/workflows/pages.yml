@@ -1,0 +1,60 @@
+name: Heart Explorer Pages mirror
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build-pages.py'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heart-explorer-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check source and build script
+        run: |
+          python -m py_compile scripts/build-pages.py
+          node --test tests/device-resources.mjs tests/mesh-draw-batching-v37.mjs tests/echo-angle-placement-v41.mjs tests/volume-picking-cap.mjs
+      - name: Restore approved assets and stage static mirror
+        run: python scripts/build-pages.py --base-path "/${GITHUB_REPOSITORY#*/}" --budget-mib 650
+      - name: Check entrypoint and publish build inventory
+        run: |
+          test -s _pages/index.html
+          test -s _pages/app.js
+          test -s _pages/mirror-status.json
+          python -m json.tool _pages/mirror-status.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check Pages is enabled
+        uses: actions/configure-pages@v5
+      - name: Publish static mirror
+        id: deployment
+        uses: actions/deploy-pages@v4
