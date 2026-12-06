@@ -2,7 +2,17 @@
 
 **Explore measured heart anatomy in 3D, connect a section to its imaging plane, and practice moving an illustrative echocardiography probe.**
 
-[Open the live demo](https://human-heart-scan-explorer.zhuou557737.chatgpt.site)
+[Open the live demo](https://human-heart-scan-explorer.zhuou557737.chatgpt.site) · [GitHub Pages mirror](https://o-zhu.github.io/human-heart-scan-explorer/)
+
+## Download Heart Explorer for offline use
+
+**[Download the Local Edition ZIP](https://github.com/o-zhu/human-heart-scan-explorer/releases/tag/local-edition-v89.1)** — includes the portable viewer and checksum-verified, rights-cleared assets for the three Human Organ Atlas hearts. Extract the ZIP, then open the included launcher for your operating system. Requires Python 3.9+ and a modern browser; no Node.js, account, cloud services, or internet connection is needed to use the included scan data.
+
+- **macOS:** open `Start Heart Explorer.command` (or run `python3 start.py` in Terminal).
+- **Windows:** double-click `Start Heart Explorer.bat` (or run `py -3 start.py`).
+- **Linux:** run `python3 start.py` from the extracted folder.
+
+The launcher starts a local, loopback-only web server and opens the bundled `site/index.html` in your browser. Do not open the HTML via `file://`; browsers restrict the workers and scan fetches needed by the viewer. See [Local Edition setup, scope, and larger asset downloads](docs/open-source/local-edition.md). The ZIP is a bounded offline edition, not a full export of all the hosted clinical and fine-resolution datasets. The release workflow is [here](https://github.com/o-zhu/human-heart-scan-explorer/actions/workflows/local-release.yml).
 
 The public source repository is [o-zhu/human-heart-scan-explorer](https://github.com/o-zhu/human-heart-scan-explorer).
 

@@ -1,0 +1,80 @@
+name: Publish Heart Explorer Local Edition
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/local-release.yml'
+      - 'scripts/build-local.py'
+      - 'scripts/local-edition/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heart-local-edition-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify source and build scripts
+        run: |
+          python -m py_compile scripts/build-local.py scripts/local-edition/start.py
+          python tests/test_fetch_assets.py
+          node --test tests/device-resources.mjs tests/mesh-draw-batching-v37.mjs tests/echo-angle-placement-v41.mjs tests/volume-picking-cap.mjs
+      - name: Build and package standalone local edition
+        run: |
+          python scripts/build-local.py --out "$RUNNER_TEMP/Heart-Explorer-Local" --zip "$RUNNER_TEMP/Heart-Explorer-Local.zip"
+          node --check "$RUNNER_TEMP/Heart-Explorer-Local/site/app.js"
+      - name: Verify ZIP and local HTTP delivery
+        run: |
+          cd "$RUNNER_TEMP"
+          sha256sum -c Heart-Explorer-Local.zip.sha256
+          python -m zipfile -t Heart-Explorer-Local.zip
+          python Heart-Explorer-Local/start.py --port 18765 --no-open > server.log 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/ -o /dev/null
+          python "$GITHUB_WORKSPACE/scripts/local-edition/verify-local.py"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heart-explorer-local
+          path: |
+            ${{ runner.temp }}/Heart-Explorer-Local.zip
+            ${{ runner.temp }}/Heart-Explorer-Local.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: heart-explorer-local
+      - name: Publish downloadable ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: local-edition-v89.1
+        run: |
+          sha256sum -c Heart-Explorer-Local.zip.sha256
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace immutable download."
+            exit 1
+          fi
+          gh release create "$TAG" Heart-Explorer-Local.zip Heart-Explorer-Local.zip.sha256 \
+            --target "$GITHUB_SHA" --title "Heart Explorer — Local Edition (v89.1)" \
+            --notes "Extract the entire ZIP. Start via the macOS .command or Windows .bat launcher, or run python3 start.py (Windows: py -3 start.py). Python 3.9+ and a modern browser are required. The included three measured HOA display volumes and selected approved assets work from localhost. Higher-resolution section banks, some optional assets and restricted clinical material are omitted. See the included README and asset inventory for scope and attribution. SHA-256 supplied. This is a portable offline edition of the public v89 source, not the complete live site."
